@@ -9,9 +9,11 @@ enum AutoOff: Equatable {
     case at(Date)
 }
 
-/// A Claude Code session as recorded by claude-hook.sh in ~/.vigil/sessions.
-struct ClaudeSession: Identifiable, Equatable {
+/// A coding-agent session as recorded by session-hook.sh in ~/.vigil/sessions
+/// (Claude Code, Codex, Gemini), or the local Ollama server.
+struct AgentSession: Identifiable, Equatable {
     let id: String
+    var tool: String       // "Claude Code", "Codex", "Gemini" or "Ollama"
     var folder: String     // last component of the session's working directory
     var title: String      // start of its most recent prompt, if known
     var working: Bool      // false = idle, waiting for you, closed or crashed
@@ -27,8 +29,8 @@ final class LidState: ObservableObject {
     /// True once the sudoers rule is installed, so toggling needs no password.
     @Published var passwordless = false
     @Published var autoOff: AutoOff = .none
-    /// Claude Code sessions reported by the hooks; ticked ones drive the idle turn-off.
-    @Published var sessions: [ClaudeSession] = []
+    /// Sessions reported by the hooks, plus Ollama; ticked ones drive the idle turn-off.
+    @Published var sessions: [AgentSession] = []
 
     /// Called on the main thread whenever `isOn` has been re-read.
     var onChange: (() -> Void)?
@@ -38,6 +40,9 @@ final class LidState: ObservableObject {
 
     static let sudoersFile = "/private/etc/sudoers.d/vigil"
     static let sessionsDir = NSHomeDirectory() + "/.vigil/sessions"
+    static let ollamaURL = "http://127.0.0.1:11434/api/ps"
+    /// When Ollama was first seen with no model loaded (only touched on `queue`).
+    private static var ollamaIdleSince: Date?
     /// How long every ticked session must stay idle before Vigil turns off.
     static let idleLimit: TimeInterval = 10 * 60
 
@@ -100,7 +105,7 @@ final class LidState: ObservableObject {
         onChange?()
     }
 
-    var watchedSessions: [ClaudeSession] { sessions.filter(\.watched) }
+    var watchedSessions: [AgentSession] { sessions.filter(\.watched) }
 
     /// When the idle rule will turn Vigil off: nil while nothing is ticked
     /// or while any ticked session is still working.
@@ -214,11 +219,11 @@ final class LidState: ObservableObject {
         return (type as String) == kIOPMBatteryPowerKey
     }
 
-    private static func readSessions() -> [ClaudeSession] {
+    private static func readSessions() -> [AgentSession] {
         let fm = FileManager.default
         let dir = sessionsDir
         guard let names = try? fm.contentsOfDirectory(atPath: dir) else { return [] }
-        var result: [ClaudeSession] = []
+        var result: [AgentSession] = []
         for name in names where name.hasSuffix(".state") {
             let id = String(name.dropLast(".state".count))
             let base = dir + "/" + id
@@ -230,6 +235,7 @@ final class LidState: ObservableObject {
             let pid = Int32(meta.first ?? "") ?? 0
             let cwd = meta.count > 1 ? meta[1] : ""
             let title = meta.count > 2 ? meta[2] : ""
+            let tool = ["claude": "Claude Code", "codex": "Codex", "gemini": "Gemini"][meta.count > 3 ? meta[3] : ""] ?? "Claude Code"
             // A session whose claude process is gone can never report "idle" itself.
             let alive = pid <= 0 || kill(pid, 0) == 0 || errno == EPERM
             let status = state.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -241,15 +247,40 @@ final class LidState: ObservableObject {
                 continue
             }
             guard watched || (!gone && age < 24 * 3600) else { continue }
-            result.append(ClaudeSession(
-                id: id,
-                folder: cwd.isEmpty ? "Claude Code" : (cwd as NSString).lastPathComponent,
+            result.append(AgentSession(
+                id: id, tool: tool,
+                folder: cwd.isEmpty ? "Session" : (cwd as NSString).lastPathComponent,
                 title: title, working: status == "busy" && !gone, gone: gone,
                 since: since, watched: watched))
         }
         result.sort { $0.since > $1.since }
         let shown = result.filter(\.watched) + result.filter { !$0.watched }.prefix(5)
-        return shown.sorted { $0.since > $1.since }
+        return shown.sorted { $0.since > $1.since } + readOllama()
+    }
+
+    /// Local models have no sessions, so the Ollama server is one row: working
+    /// while any model is loaded. Ollama unloads a model a few minutes after its
+    /// last request (5 by default), so "no model loaded" means it has gone quiet.
+    private static func readOllama() -> [AgentSession] {
+        let watched = FileManager.default.fileExists(atPath: sessionsDir + "/ollama.watch")
+        let reply = run("/usr/bin/curl", ["-s", "-m", "1", ollamaURL])
+        var models: [String]?
+        if reply.status == 0, let data = reply.output.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            models = ((json["models"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+        }
+        if let models, !models.isEmpty {
+            ollamaIdleSince = nil
+            return [AgentSession(id: "ollama", tool: "Ollama", folder: "Local models",
+                                 title: models.joined(separator: ", "), working: true, gone: false,
+                                 since: Date(), watched: watched)]
+        }
+        guard models != nil || watched else { return [] }   // server not running and not ticked
+        let since = ollamaIdleSince ?? Date()
+        ollamaIdleSince = since
+        return [AgentSession(id: "ollama", tool: "Ollama", folder: "Local models",
+                             title: models == nil ? "Server not running" : "No model loaded",
+                             working: false, gone: models == nil, since: since, watched: watched)]
     }
 }
 
@@ -405,7 +436,7 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
             } else {
                 Divider()
-                Text("When these Claude Code sessions are idle for 10 minutes")
+                Text("When these sessions are idle for 10 minutes")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -438,12 +469,12 @@ struct ContentView: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.08)))
     }
 
-    private func sessionRow(_ session: ClaudeSession) -> some View {
+    private func sessionRow(_ session: AgentSession) -> some View {
         HStack(alignment: .center, spacing: 8) {
             Toggle(isOn: Binding(get: { session.watched }, set: { state.setWatched(session.id, $0) })) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(session.folder)
-                        .font(.system(size: 12, weight: .medium))
+                    (Text(session.folder).font(.system(size: 12, weight: .medium))
+                        + Text("  \(session.tool)").font(.system(size: 11)).foregroundColor(.secondary))
                         .lineLimit(1)
                     if !session.title.isEmpty {
                         Text(session.title)
@@ -468,7 +499,7 @@ struct ContentView: View {
         }
     }
 
-    private func sessionStatus(_ session: ClaudeSession) -> String {
+    private func sessionStatus(_ session: AgentSession) -> String {
         if session.working { return "Working" }
         if session.gone { return "Closed" }
         let minutes = Int(Date().timeIntervalSince(session.since) / 60)
@@ -508,7 +539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.title = "Turns off in \(remainingText(until: next))"
             item.isHidden = false
         } else if watching > 0 {
-            item.title = "Watching \(watching) Claude Code session\(watching == 1 ? "" : "s")"
+            item.title = "Watching \(watching) session\(watching == 1 ? "" : "s")"
             item.isHidden = false
         } else {
             item.isHidden = true
