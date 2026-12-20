@@ -23,20 +23,38 @@ come back to a dead battery.
 
 ## Install
 
-Needs an Apple silicon Mac on macOS 14 or later and the Xcode command line
-tools (`xcode-select --install`). Session watching also needs `/usr/bin/jq`,
-which ships with macOS 15 and later.
+Works on macOS 14 or later, on Apple silicon and Intel Macs. Paste this into
+Terminal; it downloads the latest release into `~/Applications` and opens it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Rahat89/vigil/main/install.sh | sh
+```
+
+To let Vigil see your Claude Code, Codex and Gemini sessions (optional; needs
+`/usr/bin/jq`, which ships with macOS 15 and later):
+
+```sh
+~/Applications/Vigil.app/Contents/Resources/install-hooks.sh
+```
+
+**Manual download:** get `Vigil.zip` from the
+[latest release](https://github.com/Rahat89/vigil/releases/latest), unzip it and
+drag `Vigil.app` into Applications. Vigil is not signed with an Apple Developer
+ID, so macOS blocks a browser-downloaded copy on first open: go to System
+Settings → Privacy & Security, scroll to the message about Vigil and click
+**Open Anyway**. The Terminal install does not hit this.
+
+**From source** (needs the Xcode command line tools):
 
 ```sh
 git clone https://github.com/Rahat89/vigil.git
 cd vigil
 ./build.sh --install     # builds Vigil.app and copies it to ~/Applications
-./install-hooks.sh       # optional: lets Vigil see your agent sessions
-open ~/Applications/Vigil.app
+./install-hooks.sh       # optional: connect your agent tools
 ```
 
-Keep the cloned folder where it is: the hooks call `session-hook.sh` from it.
-If you move it, run `./install-hooks.sh` again.
+The hooks call a script from wherever you ran `install-hooks.sh` (inside the
+app, or the cloned folder). If you move that, run it again.
 
 ## Use it
 
@@ -53,9 +71,10 @@ Vigil is running.
 
 ## Session hooks
 
-`./install-hooks.sh` adds Vigil's hooks to each tool it finds, keeps your
-existing hooks, and saves a backup of every file it changes. Name tools to
-limit it (`./install-hooks.sh claude codex`); `--remove` takes them out again.
+`install-hooks.sh` (in the repo, and inside the app at
+`Vigil.app/Contents/Resources/`) adds Vigil's hooks to each tool it finds, keeps
+your existing hooks, and saves a backup of every file it changes. Name tools to
+limit it (`install-hooks.sh claude codex`); `--remove` takes them out again.
 
 | Tool | Config file | After installing |
 | --- | --- | --- |
@@ -103,9 +122,14 @@ which allows exactly two commands without a password:
 Turn Vigil off first, then:
 
 ```sh
-./install-hooks.sh --remove
+~/Applications/Vigil.app/Contents/Resources/install-hooks.sh --remove
 sudo rm /etc/sudoers.d/vigil
 rm -rf ~/Applications/Vigil.app ~/.vigil
 ```
+
+## Releasing
+
+`./build.sh --zip` writes `build/Vigil.zip` (universal, ad-hoc signed); attach it
+to a GitHub release as `Vigil.zip`.
 
 `legacy-applet.applescript` is the original AppleScript version, kept for reference.

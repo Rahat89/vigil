@@ -128,14 +128,24 @@
 
 <section id="install">
   <h2>Install</h2>
-  <p class="lead">Vigil is built from source. It takes about a minute.</p>
-  <p><strong>You need:</strong> an Apple silicon Mac on macOS 14 or later, and the Xcode command line tools (<code>xcode-select --install</code>). Session watching also needs <code>/usr/bin/jq</code>, which ships with macOS 15 and later.</p>
+  <p class="lead">Works on macOS 14 or later, on Apple silicon and Intel Macs.</p>
+  <p>Paste this into Terminal. It downloads the latest release, puts <code>Vigil.app</code> in <code>~/Applications</code> and opens it.</p>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/Rahat89/vigil/main/install.sh | sh</code></pre>
+  <p>Then, if you want Vigil to see your Claude Code, Codex and Gemini sessions, connect them (optional):</p>
+<pre><code>~/Applications/Vigil.app/Contents/Resources/install-hooks.sh</code></pre>
+  <p>Session watching needs <code>/usr/bin/jq</code>, which ships with macOS 15 and later.</p>
+
+  <h3>Or download it yourself</h3>
+  <p>Get <a href="https://github.com/Rahat89/vigil/releases/latest/download/Vigil.zip">Vigil.zip</a> from the <a href="https://github.com/Rahat89/vigil/releases/latest">latest release</a>, unzip it and drag <code>Vigil.app</code> into Applications.</p>
+  <p class="note">Vigil is not signed with an Apple Developer ID, so macOS blocks a copy downloaded in a browser the first time you open it. Open <strong>System Settings → Privacy &amp; Security</strong>, scroll down to the message about Vigil, and click <strong>Open Anyway</strong>. The Terminal install above does not hit this.</p>
+
+  <h3>Or build from source</h3>
+  <p>Needs the Xcode command line tools (<code>xcode-select --install</code>).</p>
 <pre><code>git clone https://github.com/Rahat89/vigil.git
 cd vigil
 ./build.sh --install     # builds Vigil.app and copies it to ~/Applications
-./install-hooks.sh       # optional: lets Vigil see your agent sessions
-open ~/Applications/Vigil.app</code></pre>
-  <p class="note">Keep the cloned folder where it is. The hooks call <code>session-hook.sh</code> from that folder, so moving it means running <code>./install-hooks.sh</code> again.</p>
+./install-hooks.sh       # optional: connect your agent tools</code></pre>
+  <p>The hooks call a script from wherever you ran <code>install-hooks.sh</code>, inside the app or in the cloned folder. If you move that, run it again.</p>
 </section>
 
 <section id="use">
@@ -161,7 +171,7 @@ open ~/Applications/Vigil.app</code></pre>
   <p>A session counts as idle when the agent finishes its turn, stops on an error, is waiting for you (a question or a permission prompt), or its process has exited.</p>
 
   <h3>Connect your tools</h3>
-  <p><code>./install-hooks.sh</code> adds a small hook to each tool it finds. It keeps your existing hooks and saves a backup of every file it changes. Name tools to limit it, for example <code>./install-hooks.sh claude codex</code>.</p>
+  <p><code>install-hooks.sh</code> (inside the app, at <code>~/Applications/Vigil.app/Contents/Resources/</code>) adds a small hook to each tool it finds. It keeps your existing hooks and saves a backup of every file it changes. Name tools to limit it, for example <code>install-hooks.sh claude codex</code>.</p>
   <div class="table-wrap">
   <table>
     <tr><th>Tool</th><th>Where the hooks go</th><th>After installing</th></tr>
@@ -191,8 +201,10 @@ open ~/Applications/Vigil.app</code></pre>
   <p>It adds one file, <code>/etc/sudoers.d/vigil</code>, which lets your user run exactly two commands without a password: <code>pmset -a disablesleep 0</code> and <code>pmset -a disablesleep 1</code>. Nothing else is allowed by it.</p>
 
   <h3>Uninstall</h3>
-<pre><code>./install-hooks.sh --remove        # take the hooks out of your tools
-sudo rm /etc/sudoers.d/vigil       # undo the one-time setup
+<pre><code># take the hooks out of your tools
+~/Applications/Vigil.app/Contents/Resources/install-hooks.sh --remove
+# undo the one-time setup
+sudo rm /etc/sudoers.d/vigil
 rm -rf ~/Applications/Vigil.app ~/.vigil</code></pre>
   <p>Turn Vigil off first, so the Mac goes back to sleeping normally.</p>
 </section>
