@@ -198,7 +198,8 @@ final class LidState: ObservableObject {
     private static func readSleepDisabled() -> Bool {
         for line in run("/usr/bin/pmset", ["-g"]).output.split(separator: "\n")
         where line.contains("SleepDisabled") {
-            return line.split(separator: " ").last == "1"
+            // pmset separates the name and value with tabs, not spaces.
+            return line.split(whereSeparator: { $0 == " " || $0 == "\t" }).last == "1"
         }
         return false
     }
